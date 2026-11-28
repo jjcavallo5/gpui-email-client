@@ -21,7 +21,9 @@ async fn main() {
             .expect("Failed to load theme");
 
         Theme::update(cx, |current| current.apply_config(&theme_cfg));
-        open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Home))
-            .expect("Failed to open app");
+        open_window(WindowOptions::default(), cx, |_, cx| {
+            cx.new(|_| Home::new())
+        })
+        .expect("Failed to open app");
     });
 }
