@@ -6,6 +6,7 @@ use rand::rngs::SysRng;
 use reqwest::Client;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 
 pub fn generate_random_url_safe_token() -> Result<String, <SysRng as TryRng>::Error> {
     let mut bytes = [0u8; 64];
@@ -22,7 +23,7 @@ pub fn create_oauth_url(
     challenge: &str,
     redirect_uri: &str,
     state: &str,
-) -> anyhow::Result<String> {
+) -> Result<String, reqwest::Error> {
     let client = Client::new();
     let request = client
         .get("https://accounts.google.com/o/oauth2/v2/auth")
@@ -42,12 +43,21 @@ pub fn create_oauth_url(
     Ok(request.url().to_string())
 }
 
+#[derive(Debug, Error)]
+pub enum ExchangeTokenError {
+    #[error("Request failed")]
+    RequestError(#[from] reqwest::Error),
+
+    #[error("Response validation failed")]
+    ValidationError(#[from] serde_json::Error),
+}
+
 pub async fn exchange_token(
     oauth_env: &OAuthEnv,
     code: &str,
     redirect_uri: &str,
     verifier: &str,
-) -> anyhow::Result<GoogleOAuthTokenResult> {
+) -> Result<GoogleOAuthTokenResult, ExchangeTokenError> {
     let client = Client::new();
     let response = client
         .post("https://oauth2.googleapis.com/token")
@@ -87,4 +97,40 @@ pub async fn refresh_token(
         .await?;
     let valid: GoogleOAuthRefreshTokenResult = serde_json::from_str(response.as_str())?;
     return Ok(valid);
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_generate_random_url_save_token() {
+        generate_random_url_safe_token().expect("Token failed");
+    }
+
+    #[test]
+    fn test_create_code_challenge() {
+        let token = generate_random_url_safe_token().expect("Token failed");
+        create_code_challenge(&token);
+    }
+
+    #[test]
+    fn test_create_oauth_url() {
+        let oauth_env = OAuthEnv {
+            client_id: "test-client-id".into(),
+            client_secret: "test-client-secret".into(),
+        };
+        let res = create_oauth_url(
+            &oauth_env,
+            "test-challenge",
+            "http://redirect:8080",
+            "test-state",
+        )
+        .expect("Failed to create url");
+
+        assert!(res.contains("client_id=test-client-id"));
+        assert!(res.contains("redirect_uri=http"));
+        assert!(res.contains("state=test-state"));
+        assert!(res.contains("https://accounts.google.com/o/oauth2/v2/auth"));
+    }
 }

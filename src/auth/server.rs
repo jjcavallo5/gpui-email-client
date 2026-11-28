@@ -1,11 +1,22 @@
+use crate::auth::crypto::ExchangeTokenError;
 use crate::auth::schemas::GoogleOAuthCode;
 use crate::auth::{crypto, env};
-use open;
+use rand::rngs::SysRng;
+use rand::TryRng;
+use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
-pub async fn get_tcp_listener() -> Result<TcpListener, std::io::Error> {
-    Ok(TcpListener::bind("127.0.0.1:0").await?)
+pub async fn get_tcp_listener() -> Result<(TcpListener, u16), std::io::Error> {
+    let listener = match TcpListener::bind("127.0.0.1:0").await {
+        Ok(tcpl) => tcpl,
+        Err(err) => return Err(err),
+    };
+    let local_addr = match listener.local_addr() {
+        Ok(addr) => addr,
+        Err(err) => return Err(err),
+    };
+    Ok((listener, local_addr.port()))
 }
 
 async fn handle_oauth_request(
@@ -72,23 +83,42 @@ async fn handle_oauth_request(
     Ok(decoded_params)
 }
 
-pub async fn google_oauth_flow() -> anyhow::Result<()> {
-    let tcp_listener = get_tcp_listener().await?;
-    let port = tcp_listener.local_addr()?.port();
+#[derive(Debug, Error)]
+pub enum GoogleOAuthError {
+    #[error("Failed to create TCP listener")]
+    TcpListenerError(#[from] std::io::Error),
+
+    #[error("Failed to create OAuth token")]
+    TokenCreationError(#[source] <SysRng as TryRng>::Error),
+
+    #[error("Failed to load environment variables")]
+    EnvironmentError(#[from] std::env::VarError),
+
+    #[error("Failed to encode URL parameters")]
+    UrlEncodingError(#[from] reqwest::Error),
+
+    #[error("Failed to exchange OAuth token with Google")]
+    TokenExchangeError(#[from] ExchangeTokenError),
+}
+
+pub async fn google_oauth_flow(open_callback: impl FnOnce(String)) -> Result<(), GoogleOAuthError> {
+    let (tcp_listener, port) = get_tcp_listener().await?;
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
-    let verifier = crypto::generate_random_url_safe_token().expect("Failed to create verifier");
-    let state_token =
-        crypto::generate_random_url_safe_token().expect("Failed to create state token");
-    let challenge = crypto::create_code_challenge(&verifier);
-    let oauth_env = env::get_oauth_env().expect("Env variables not set");
+    let verifier = crypto::generate_random_url_safe_token()
+        .map_err(|err| GoogleOAuthError::TokenCreationError(err))?;
+    let state_token = crypto::generate_random_url_safe_token()
+        .map_err(|err| GoogleOAuthError::TokenCreationError(err))?;
 
-    let url =
-        crypto::create_oauth_url(&oauth_env, &challenge, &redirect_uri, &state_token).unwrap();
+    let challenge = crypto::create_code_challenge(&verifier);
+
+    let oauth_env = env::get_oauth_env()?;
+
+    let url = crypto::create_oauth_url(&oauth_env, &challenge, &redirect_uri, &state_token)?;
 
     println!("If your web browser doesn't open, navigate to the folowing URL:");
     println!("{url}");
-    open::that_detached(url)?;
+    open_callback(url);
 
     let code: GoogleOAuthCode = loop {
         // Accept connection
@@ -100,9 +130,10 @@ pub async fn google_oauth_flow() -> anyhow::Result<()> {
         }
     };
 
-    let endgame = crypto::exchange_token(&oauth_env, &code.code, &redirect_uri, &verifier).await?;
+    let access_token =
+        crypto::exchange_token(&oauth_env, &code.code, &redirect_uri, &verifier).await?;
 
-    println!("Access Token: {}", endgame.access_token);
+    println!("Access Token: {}", access_token.access_token);
 
     Ok(())
 }
