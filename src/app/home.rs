@@ -1,3 +1,4 @@
+use crate::app::sidebar;
 use crate::auth::server;
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
@@ -41,16 +42,26 @@ impl Render for Home {
             .size_full()
             .bg(cx.theme().background)
             .flex()
-            .flex_col()
+            .flex_row()
             .items_center()
             .justify_center()
             .gap_2()
-            .child(Label::new("Hello"))
+            .child(sidebar::AppSidebar)
             .child(
-                Button::new("hello")
-                    .label("Click Me!")
-                    .on_click(cx.listener(|home, _, _, cx| home.sign_in(cx))),
+                div()
+                    .flex_1()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .child(Label::new("Hello"))
+                    .child(
+                        Button::new("hello")
+                            .label("Click Me!")
+                            .on_click(cx.listener(|home, _, _, cx| home.sign_in(cx))),
+                    )
+                    .children(
+                        error.map(|err| div().text_color(cx.theme().red).child(Label::new(err))),
+                    ),
             )
-            .children(error.map(|err| div().text_color(cx.theme().red).child(Label::new(err))))
     }
 }
