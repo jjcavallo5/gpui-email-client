@@ -1,16 +1,23 @@
+use crate::app::entities::account_store::AccountStore;
 use crate::app::sidebar;
 use crate::auth::server;
-use gpui_kit::component::{ActiveTheme, button::Button, label::Label};
+use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
 
 pub struct Home {
   signing_in: bool,
   error: Option<String>,
+
+  account_store: Entity<AccountStore>,
+  _account_store_sub: Subscription,
 }
 
 impl Home {
-  pub fn new() -> Self {
+  pub fn new(account_store: Entity<AccountStore>, cx: &mut Context<Self>) -> Self {
+    let _account_store_sub = cx.observe(&account_store, |_, _, cx| cx.notify());
     Self {
+      account_store,
+      _account_store_sub,
       signing_in: false,
       error: None,
     }
