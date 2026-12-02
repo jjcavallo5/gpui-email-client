@@ -19,3 +19,11 @@ pub struct GoogleOAuthRefreshTokenResult {
   pub access_token: String,
   pub expires_in: u8,
 }
+
+#[derive(Serialize, Deserialize)]
+pub struct GoogleUserProfileResponse {
+  pub emailAddress: String,
+  pub messagesTotal: u16,
+  pub threadsTotal: u16,
+  pub historyId: String,
+}

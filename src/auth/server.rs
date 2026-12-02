@@ -1,8 +1,8 @@
 use crate::auth::crypto::ExchangeTokenError;
-use crate::auth::schemas::GoogleOAuthCode;
+use crate::auth::schemas::{GoogleOAuthCode, GoogleOAuthTokenResult};
 use crate::auth::{crypto, env};
-use rand::TryRng;
 use rand::rngs::SysRng;
+use rand::TryRng;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -101,7 +101,9 @@ pub enum GoogleOAuthError {
   TokenExchangeError(#[from] ExchangeTokenError),
 }
 
-pub async fn google_oauth_flow(open_callback: impl FnOnce(String)) -> Result<(), GoogleOAuthError> {
+pub async fn google_oauth_flow(
+  open_callback: impl FnOnce(String),
+) -> Result<GoogleOAuthTokenResult, GoogleOAuthError> {
   let (tcp_listener, port) = get_tcp_listener().await?;
   let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
@@ -133,7 +135,5 @@ pub async fn google_oauth_flow(open_callback: impl FnOnce(String)) -> Result<(),
   let access_token =
     crypto::exchange_token(&oauth_env, &code.code, &redirect_uri, &verifier).await?;
 
-  println!("Access Token: {}", access_token.access_token);
-
-  Ok(())
+  Ok(access_token)
 }
