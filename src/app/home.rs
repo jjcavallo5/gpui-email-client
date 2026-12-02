@@ -43,10 +43,14 @@ impl Home {
         return;
       }
 
-      let user_profile = get_google_user_profile(&result.unwrap().access_token);
+      let user_profile = get_google_user_profile(&result.unwrap().access_token).await;
+      if let Err(_) = user_profile {
+        return;
+      }
+
       let account = Account {
         provider: AccountProvider::Google,
-        name: user_profile.emailAddress,
+        name: user_profile.unwrap().emailAddress,
       };
 
       let _ = this.update(cx, |home, cx| {
