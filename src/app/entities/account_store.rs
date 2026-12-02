@@ -1,18 +1,18 @@
 #[allow(dead_code)]
-enum AccountProvider {
+pub enum AccountProvider {
   Google,
   Microsoft,
 }
 
 #[allow(dead_code)]
-struct Account {
-  provider: AccountProvider,
-  name: String,
+pub struct Account {
+  pub provider: AccountProvider,
+  pub name: String,
 }
 
 #[allow(dead_code)]
 pub struct AccountStore {
-  accounts: Vec<Account>,
+  pub accounts: Vec<Account>,
 }
 
 impl AccountStore {

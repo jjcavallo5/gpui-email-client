@@ -1,5 +1,5 @@
 use gpui_kit::component::sidebar::{Sidebar, SidebarHeader};
-use gpui_kit::component::{IconName, sidebar::*};
+use gpui_kit::component::{sidebar::*, IconName};
 use gpui_kit::*;
 
 #[derive(IntoElement)]
@@ -19,7 +19,7 @@ impl RenderOnce for AppSidebar {
             )
             .child(
               SidebarMenuItem::new("Add Account")
-                .icon(IconName::Settings)
+                .icon(IconName::Plus)
                 .on_click(|_, _, _| println!("Settings clicked")),
             ),
         ),

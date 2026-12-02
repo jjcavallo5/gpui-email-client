@@ -1,6 +1,7 @@
-use crate::app::entities::account_store::AccountStore;
+use crate::app::entities::account_store::{Account, AccountProvider, AccountStore};
 use crate::app::sidebar;
-use crate::auth::server;
+use crate::auth::api::get_google_user_profile;
+use crate::auth::server::{self, GoogleOAuthError};
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
 
@@ -31,9 +32,28 @@ impl Home {
     cx.spawn(async move |this, cx| {
       let callback = |url: String| cx.update(|cx| cx.open_url(&url));
       let result = server::google_oauth_flow(callback).await;
+      let err_text = result.as_ref().err().map(|err| err.to_string());
       let _ = this.update(cx, |home, cx| {
         home.signing_in = false;
-        home.error = result.err().map(|err| err.to_string());
+        home.error = err_text;
+        cx.notify();
+      });
+
+      if let Err(_) = result {
+        return;
+      }
+
+      let user_profile = get_google_user_profile(&result.unwrap().access_token);
+      let account = Account {
+        provider: AccountProvider::Google,
+        name: user_profile.emailAddress,
+      };
+
+      let _ = this.update(cx, |home, cx| {
+        home.account_store.update(cx, |store, cx| {
+          store.accounts.push(account);
+          cx.notify();
+        });
         cx.notify();
       });
     })
@@ -67,6 +87,14 @@ impl Render for Home {
               .on_click(cx.listener(|home, _, _, cx| home.sign_in(cx))),
           )
           .children(error.map(|err| div().text_color(cx.theme().red).child(Label::new(err)))),
+      )
+      .children(
+        self
+          .account_store
+          .read(cx)
+          .accounts
+          .iter()
+          .map(|a| div().child(Label::new(format!("{}", a.name)))),
       )
   }
 }
