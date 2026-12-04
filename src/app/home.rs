@@ -1,7 +1,9 @@
 use crate::app::entities::account_store::{Account, AccountProvider, AccountStore};
 use crate::app::sidebar;
+use crate::auth::accounts::save_account;
 use crate::auth::api::get_google_user_profile;
 use crate::auth::server::{self, GoogleOAuthError};
+use gpui_kit::accesskit::Uuid;
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
 
@@ -43,15 +45,26 @@ impl Home {
         return;
       }
 
-      let user_profile = get_google_user_profile(&result.unwrap().access_token).await;
+      let oauth_result = result.unwrap();
+      let user_profile = get_google_user_profile(&oauth_result.access_token).await;
       if let Err(_) = user_profile {
         return;
       }
 
       let account = Account {
+        account_id: Uuid::new_v4().to_string(),
         provider: AccountProvider::Google,
         name: user_profile.unwrap().emailAddress,
       };
+
+      let _ = cx.update(|cx| {
+        cx.write_credentials(
+          format!("com.packet.email/oauth/{}", &account.account_id).as_str(),
+          &account.name,
+          &oauth_result.refresh_token.as_bytes(),
+        )
+      });
+      save_account(&oauth_result, &account);
 
       let _ = this.update(cx, |home, cx| {
         home.account_store.update(cx, |store, cx| {

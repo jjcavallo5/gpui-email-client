@@ -6,6 +6,7 @@ pub enum AccountProvider {
 
 #[allow(dead_code)]
 pub struct Account {
+  pub account_id: String,
   pub provider: AccountProvider,
   pub name: String,
 }
