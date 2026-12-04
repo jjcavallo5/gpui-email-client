@@ -1,10 +1,12 @@
-#[allow(dead_code)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
 pub enum AccountProvider {
   Google,
   Microsoft,
 }
 
-#[allow(dead_code)]
+#[derive(Serialize, Deserialize)]
 pub struct Account {
   pub account_id: String,
   pub provider: AccountProvider,
