@@ -1,11 +1,10 @@
-use gpui_kit::{AsyncApp, Context, Task};
+use gpui_kit::{Context, Task};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::auth::{
-  accounts::{save_account, SaveAccountError},
-  schemas::OAuthError,
-  server,
+use crate::{
+  auth::{schemas::OAuthError, server},
+  storage::accounts_json::{self, StoreAccountError},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -22,6 +21,15 @@ pub struct Account {
 }
 
 #[derive(Debug, Error)]
+pub enum SaveAccountError {
+  #[error("Failed to write credentials")]
+  CredentialsError,
+
+  #[error("Failed to save account: {0}")]
+  StorageError(#[from] StoreAccountError),
+}
+
+#[derive(Debug, Error)]
 pub enum AddAccountError {
   #[error("Failed to authenticate: {0}")]
   AuthenticationError(#[from] OAuthError),
@@ -30,6 +38,7 @@ pub enum AddAccountError {
   SaveAccountError(#[from] SaveAccountError),
 }
 
+#[derive(Clone, Copy)]
 struct TokenManager;
 
 impl TokenManager {
@@ -39,24 +48,6 @@ impl TokenManager {
 
   fn keychain_url(&self, account_id: &str) -> String {
     format!("com.packet.email/oauth/{}", &account_id)
-  }
-
-  async fn store_refresh_token(
-    &self,
-    cx: &AsyncApp,
-    token: &str,
-    acct: &Account,
-  ) -> Result<String, anyhow::Error> {
-    let url = self.keychain_url(&acct.account_id);
-    let task = cx.update(|cx| cx.write_credentials(&url, &acct.name, token.as_bytes()));
-    task.await?;
-    Ok(url)
-  }
-
-  async fn remove_refresh_token(cx: &AsyncApp, url: &str) -> Result<(), anyhow::Error> {
-    let task = cx.update(|cx| cx.delete_credentials(&url));
-    task.await?;
-    Ok(())
   }
 }
 
@@ -78,16 +69,46 @@ impl AccountStore {
     cx: &mut Context<Self>,
     provider: AccountProvider,
   ) -> Task<Result<(), AddAccountError>> {
+    let token_manager = self.token_manager;
     cx.spawn(async move |store, async_cx| {
+      // 1. OAuth Flow
       let callback = |url: String| async_cx.update(|cx| cx.open_url(&url));
       let (account, oauth_result) = match provider {
         AccountProvider::Google => server::google_oauth_flow(callback).await,
         AccountProvider::Microsoft => panic!("Not implemented yet!"),
       }?;
 
-      save_account(async_cx, &oauth_result, &account).await?;
+      // 2. Save credentials
+      let keychain_url = token_manager.keychain_url(&account.account_id);
+      async_cx
+        .update(|cx| {
+          cx.write_credentials(
+            &keychain_url,
+            &account.name,
+            &oauth_result.refresh_token.as_bytes(),
+          )
+        })
+        .await
+        .map_err(|_| SaveAccountError::CredentialsError)?;
 
-      store.update(async_cx, |store, store_cx| {
+      // 3. Write json
+      match accounts_json::store_account(
+        &account,
+        &keychain_url,
+        oauth_result.refresh_token_expires_in,
+      ) {
+        Ok(res) => Ok(res),
+        Err(e) => {
+          let remove_task = async_cx.update(|cx| cx.delete_credentials(&keychain_url));
+          remove_task
+            .await
+            .map_err(|_| SaveAccountError::CredentialsError)?;
+          Err(SaveAccountError::StorageError(e))
+        }
+      }?;
+
+      // 4. Update state
+      let _ = store.update(async_cx, |store, store_cx| {
         store.accounts.push(account);
         store_cx.notify();
       });
