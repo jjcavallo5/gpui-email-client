@@ -2,7 +2,7 @@ use crate::app::entities::account_store::{Account, AccountProvider, AccountStore
 use crate::app::sidebar;
 use crate::auth::accounts::save_account;
 use crate::auth::api::get_google_user_profile;
-use crate::auth::server::{self, GoogleOAuthError};
+use crate::auth::server;
 use gpui_kit::accesskit::Uuid;
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
@@ -58,13 +58,8 @@ impl Home {
       };
 
       let _ = cx.update(|cx| {
-        cx.write_credentials(
-          format!("com.packet.email/oauth/{}", &account.account_id).as_str(),
-          &account.name,
-          &oauth_result.refresh_token.as_bytes(),
-        )
+        let _ = save_account(cx, &oauth_result, &account);
       });
-      save_account(&oauth_result, &account);
 
       let _ = this.update(cx, |home, cx| {
         home.account_store.update(cx, |store, cx| {
