@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, path::Path, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -10,15 +10,28 @@ struct AccountsJSON {
   accounts: Vec<Account>,
 }
 
-fn create_account_json() -> Result<(), std::io::Error> {
-  let path = Path::new("~/.packet/accounts.json");
+struct AccountJsonError;
+
+fn home_dir() -> Option<PathBuf> {
+  std::env::var_os("HOME")
+    .or_else(|| std::env::var_os("USERPROFILE"))
+    .map(PathBuf::from)
+}
+
+fn create_account_json() -> Result<(), AccountJsonError> {
+  let Some(home) = home_dir() else {
+    return Err(AccountJsonError);
+  };
+
+  let path = home.join(".packet/accounts.json");
+
   if path.exists() {
-    return;
+    return Ok(());
   }
 
   let contents = AccountsJSON { accounts: vec![] };
   let to_write = serde_json::to_string_pretty(&contents).unwrap();
-  fs::write(path, &to_write)
+  return fs::write(path, &to_write).map_err(|_| AccountJsonError);
 }
 
 #[allow(dead_code)]
