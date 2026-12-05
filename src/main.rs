@@ -1,5 +1,6 @@
 mod app;
 mod auth;
+mod storage;
 
 use app::entities::account_store::AccountStore;
 use app::home::Home;
