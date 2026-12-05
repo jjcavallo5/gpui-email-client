@@ -1,9 +1,8 @@
-use crate::auth::crypto::ExchangeTokenError;
-use crate::auth::schemas::{GoogleOAuthCode, GoogleOAuthTokenResult};
+use crate::app::entities::account_store::{Account, AccountProvider};
+use crate::auth::api::get_google_user_profile;
+use crate::auth::schemas::{GoogleOAuthCode, OAuthError, OAuthTokenResult};
 use crate::auth::{crypto, env};
-use rand::rngs::SysRng;
-use rand::TryRng;
-use thiserror::Error;
+use gpui_kit::accesskit::Uuid;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -83,39 +82,19 @@ async fn handle_oauth_request(
   Ok(decoded_params)
 }
 
-#[derive(Debug, Error)]
-pub enum GoogleOAuthError {
-  #[error("Failed to create TCP listener")]
-  TcpListenerError(#[from] std::io::Error),
-
-  #[error("Failed to create OAuth token")]
-  TokenCreationError(#[source] <SysRng as TryRng>::Error),
-
-  #[error("Failed to load environment variables")]
-  EnvironmentError(#[from] std::env::VarError),
-
-  #[error("Failed to encode URL parameters")]
-  UrlEncodingError(#[from] reqwest::Error),
-
-  #[error("Failed to exchange OAuth token with Google")]
-  TokenExchangeError(#[from] ExchangeTokenError),
-}
-
 pub async fn google_oauth_flow(
   open_callback: impl FnOnce(String),
-) -> Result<GoogleOAuthTokenResult, GoogleOAuthError> {
+) -> Result<(Account, OAuthTokenResult), OAuthError> {
   let (tcp_listener, port) = get_tcp_listener().await?;
   let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
-  let verifier = crypto::generate_random_url_safe_token()
-    .map_err(|err| GoogleOAuthError::TokenCreationError(err))?;
-  let state_token = crypto::generate_random_url_safe_token()
-    .map_err(|err| GoogleOAuthError::TokenCreationError(err))?;
+  let verifier =
+    crypto::generate_random_url_safe_token().map_err(|err| OAuthError::TokenCreationError(err))?;
+  let state_token =
+    crypto::generate_random_url_safe_token().map_err(|err| OAuthError::TokenCreationError(err))?;
 
   let challenge = crypto::create_code_challenge(&verifier);
-
   let oauth_env = env::get_oauth_env()?;
-
   let url = crypto::create_oauth_url(&oauth_env, &challenge, &redirect_uri, &state_token)?;
 
   println!("If your web browser doesn't open, navigate to the folowing URL:");
@@ -135,5 +114,14 @@ pub async fn google_oauth_flow(
   let access_token =
     crypto::exchange_token(&oauth_env, &code.code, &redirect_uri, &verifier).await?;
 
-  Ok(access_token)
+  let user_profile = get_google_user_profile(&access_token.access_token).await?;
+
+  Ok((
+    Account {
+      account_id: Uuid::new_v4().to_string(),
+      provider: AccountProvider::Google,
+      name: user_profile.emailAddress,
+    },
+    access_token,
+  ))
 }

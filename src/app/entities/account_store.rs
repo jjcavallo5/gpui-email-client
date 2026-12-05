@@ -1,5 +1,12 @@
-use gpui_kit::{AsyncApp, Task};
+use gpui_kit::{AsyncApp, Context, Task};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::auth::{
+  accounts::{save_account, SaveAccountError},
+  schemas::OAuthError,
+  server,
+};
 
 #[derive(Serialize, Deserialize, Clone)]
 pub enum AccountProvider {
@@ -12,6 +19,15 @@ pub struct Account {
   pub account_id: String,
   pub provider: AccountProvider,
   pub name: String,
+}
+
+#[derive(Debug, Error)]
+pub enum AddAccountError {
+  #[error("Failed to authenticate: {0}")]
+  AuthenticationError(#[from] OAuthError),
+
+  #[error("Failed to save account: {0}")]
+  SaveAccountError(#[from] SaveAccountError),
 }
 
 struct TokenManager;
@@ -55,5 +71,28 @@ impl AccountStore {
       accounts: vec![],
       token_manager: TokenManager::new(),
     };
+  }
+
+  pub fn add_account(
+    &self,
+    cx: &mut Context<Self>,
+    provider: AccountProvider,
+  ) -> Task<Result<(), AddAccountError>> {
+    cx.spawn(async move |store, async_cx| {
+      let callback = |url: String| async_cx.update(|cx| cx.open_url(&url));
+      let (account, oauth_result) = match provider {
+        AccountProvider::Google => server::google_oauth_flow(callback).await,
+        AccountProvider::Microsoft => panic!("Not implemented yet!"),
+      }?;
+
+      save_account(async_cx, &oauth_result, &account).await?;
+
+      store.update(async_cx, |store, store_cx| {
+        store.accounts.push(account);
+        store_cx.notify();
+      });
+
+      Ok(())
+    })
   }
 }

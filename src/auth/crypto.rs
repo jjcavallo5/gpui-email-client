@@ -1,8 +1,8 @@
-use crate::auth::schemas::GoogleOAuthTokenResult;
-use crate::auth::{env::OAuthEnv, schemas::GoogleOAuthRefreshTokenResult};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::TryRng;
+use crate::auth::env::OAuthEnv;
+use crate::auth::schemas::{OAuthRefreshTokenResult, OAuthTokenResult};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::rngs::SysRng;
+use rand::TryRng;
 use reqwest::Client;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -57,7 +57,7 @@ pub async fn exchange_token(
   code: &str,
   redirect_uri: &str,
   verifier: &str,
-) -> Result<GoogleOAuthTokenResult, ExchangeTokenError> {
+) -> Result<OAuthTokenResult, ExchangeTokenError> {
   let client = Client::new();
   let response = client
     .post("https://oauth2.googleapis.com/token")
@@ -74,14 +74,14 @@ pub async fn exchange_token(
     .text()
     .await?;
   println!("Response: {}", response);
-  let valid: GoogleOAuthTokenResult = serde_json::from_str(response.as_str())?;
+  let valid: OAuthTokenResult = serde_json::from_str(response.as_str())?;
   return Ok(valid);
 }
 
 pub async fn refresh_token(
   oauth_env: &OAuthEnv,
   refresh_token: &str,
-) -> anyhow::Result<GoogleOAuthRefreshTokenResult> {
+) -> anyhow::Result<OAuthRefreshTokenResult> {
   let client = Client::new();
   let response = client
     .get("https://oauth2.googleapis.com/token")
@@ -95,7 +95,7 @@ pub async fn refresh_token(
     .await?
     .text()
     .await?;
-  let valid: GoogleOAuthRefreshTokenResult = serde_json::from_str(response.as_str())?;
+  let valid: OAuthRefreshTokenResult = serde_json::from_str(response.as_str())?;
   return Ok(valid);
 }
 

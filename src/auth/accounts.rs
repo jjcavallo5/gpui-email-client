@@ -3,7 +3,7 @@ use thiserror::Error;
 
 use crate::{
   app::entities::account_store::Account,
-  auth::schemas::GoogleOAuthTokenResult,
+  auth::schemas::OAuthTokenResult,
   storage::accounts_json::{self, StoreAccountError},
 };
 
@@ -31,8 +31,8 @@ pub enum SaveAccountError {
 }
 
 pub async fn save_account(
-  cx: &mut AsyncApp,
-  oauth_resp: &GoogleOAuthTokenResult,
+  cx: &AsyncApp,
+  oauth_resp: &OAuthTokenResult,
   account: &Account,
 ) -> Result<(), SaveAccountError> {
   // 1. Store credentials
