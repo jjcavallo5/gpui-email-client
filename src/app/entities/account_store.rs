@@ -6,7 +6,7 @@ pub enum AccountProvider {
   Microsoft,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Account {
   pub account_id: String,
   pub provider: AccountProvider,

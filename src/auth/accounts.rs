@@ -4,7 +4,7 @@ use std::{
   path::PathBuf,
 };
 
-use gpui_kit::App;
+use gpui_kit::{App, AsyncApp, Task};
 use serde::{Deserialize, Serialize};
 use serde_json;
 use thiserror::Error;
@@ -32,31 +32,24 @@ struct AccountsJSON {
 pub enum AccountJsonError {
   #[error("Failed to resolve home dir")]
   UnresolvedHomeDir,
+
+  #[error("Failed to create ~/.packet directory")]
+  DirectoryCreationError,
+
   #[error("Failed to write file")]
   FileWriteError,
 }
 
 #[derive(Debug, Error)]
-pub enum KeychainError {
-  #[error("Failed to write to keychain")]
-  WriteError,
-  #[error("Failed to delete from keychain")]
-  DeleteError,
-}
-
-#[derive(Debug, Error)]
 pub enum SaveAccountError {
-  #[error("Failed to access accounts.json")]
+  #[error("Failed to access accounts.json: {0}")]
   AccountJsonError(#[from] AccountJsonError),
 
-  #[error("Error reading file")]
+  #[error("Error reading file: {0}")]
   FileReadError(#[from] std::io::Error),
 
-  #[error("Accounts json file malformed")]
+  #[error("Accounts json file malformed: {0}")]
   MalformedFile(#[from] serde_json::Error),
-
-  #[error("Failed to connect to keychain")]
-  KeychainError(#[from] KeychainError),
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -78,6 +71,9 @@ fn create_account_json(path: &PathBuf) -> Result<(), AccountJsonError> {
   }
   let contents = AccountsJSON { accounts: vec![] };
   let to_write = serde_json::to_string_pretty(&contents).unwrap();
+  if let Some(dir_to_create) = path.parent() {
+    fs::create_dir_all(&dir_to_create).map_err(|_| AccountJsonError::DirectoryCreationError)?;
+  }
   return fs::write(path, &to_write).map_err(|_| AccountJsonError::FileWriteError);
 }
 
@@ -85,26 +81,18 @@ fn keychain_url(account_id: &str) -> String {
   format!("com.packet.email/oauth/{}", &account_id)
 }
 
-async fn store_refresh_token(
-  cx: &mut App,
-  token: &str,
-  acct: &Account,
-) -> Result<(), KeychainError> {
+fn store_refresh_token(cx: &App, token: &str, acct: &Account) -> Task<anyhow::Result<()>> {
   let url = keychain_url(&acct.account_id);
   cx.write_credentials(&url, &acct.name, token.as_bytes())
-    .await
-    .map_err(|_| KeychainError::WriteError)
 }
 
-async fn remove_refresh_token(cx: &mut App, account_id: &str) -> Result<(), KeychainError> {
+fn remove_refresh_token(cx: &App, account_id: &str) -> Task<anyhow::Result<()>> {
   let url = keychain_url(account_id);
   cx.delete_credentials(&url)
-    .await
-    .map_err(|_| KeychainError::DeleteError)
 }
 
 pub async fn save_account(
-  cx: &mut App,
+  cx: &mut AsyncApp,
   oauth_resp: &GoogleOAuthTokenResult,
   account: &Account,
 ) -> Result<(), SaveAccountError> {
@@ -128,14 +116,16 @@ pub async fn save_account(
   accounts_json.accounts.push(new_account);
 
   // 4. Store credentials
-  store_refresh_token(cx, &oauth_resp.refresh_token, &account).await?;
+  cx.update(|cx| store_refresh_token(cx, &oauth_resp.refresh_token, &account))
+    .await;
 
   // 5. Write it back to file
   let to_write = serde_json::to_string_pretty(&accounts_json).unwrap();
   match fs::write(path, &to_write) {
     Ok(_) => Ok(()),
     Err(e) => {
-      remove_refresh_token(cx, &account.account_id).await?;
+      cx.update(|cx| remove_refresh_token(cx, &account.account_id))
+        .await;
       Err(SaveAccountError::FileReadError(e))
     }
   }

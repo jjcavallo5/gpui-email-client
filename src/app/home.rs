@@ -57,9 +57,16 @@ impl Home {
         name: user_profile.unwrap().emailAddress,
       };
 
-      let _ = cx.update(|cx| {
-        let _ = save_account(cx, &oauth_result, &account);
-      });
+      match save_account(cx, &oauth_result, &account).await {
+        Ok(res) => res,
+        Err(e) => {
+          let _ = this.update(cx, |home, cx| {
+            home.error = format!("{e}").into();
+            cx.notify();
+          });
+          ()
+        }
+      }
 
       let _ = this.update(cx, |home, cx| {
         home.account_store.update(cx, |store, cx| {
