@@ -1,4 +1,8 @@
+use crate::auth::{api::GoogleUserProfileError, crypto::ExchangeTokenError};
+use rand::rngs::SysRng;
+use rand::TryRng;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 #[derive(Serialize, Deserialize)]
 pub struct GoogleOAuthCode {
@@ -7,7 +11,7 @@ pub struct GoogleOAuthCode {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct GoogleOAuthTokenResult {
+pub struct OAuthTokenResult {
   pub access_token: String,
   pub expires_in: u64,
   pub refresh_token: String,
@@ -15,7 +19,7 @@ pub struct GoogleOAuthTokenResult {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct GoogleOAuthRefreshTokenResult {
+pub struct OAuthRefreshTokenResult {
   pub access_token: String,
   pub expires_in: u8,
 }
@@ -26,4 +30,25 @@ pub struct GoogleUserProfileResponse {
   pub messagesTotal: u16,
   pub threadsTotal: u16,
   pub historyId: String,
+}
+
+#[derive(Debug, Error)]
+pub enum OAuthError {
+  #[error("Failed to create TCP listener")]
+  TcpListenerError(#[from] std::io::Error),
+
+  #[error("Failed to create OAuth token")]
+  TokenCreationError(#[source] <SysRng as TryRng>::Error),
+
+  #[error("Failed to load environment variables")]
+  EnvironmentError(#[from] std::env::VarError),
+
+  #[error("Failed to encode URL parameters")]
+  UrlEncodingError(#[from] reqwest::Error),
+
+  #[error("Failed to exchange OAuth token with Google")]
+  TokenExchangeError(#[from] ExchangeTokenError),
+
+  #[error("Failed to get user account")]
+  ProfileError(#[from] GoogleUserProfileError),
 }

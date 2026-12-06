@@ -1,7 +1,5 @@
-use crate::app::entities::account_store::{Account, AccountProvider, AccountStore};
+use crate::app::entities::account_store::{AccountProvider, AccountStore};
 use crate::app::sidebar;
-use crate::auth::api::get_google_user_profile;
-use crate::auth::server::{self, GoogleOAuthError};
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
 
@@ -29,35 +27,15 @@ impl Home {
     self.error = None;
     cx.notify();
 
-    cx.spawn(async move |this, cx| {
-      let callback = |url: String| cx.update(|cx| cx.open_url(&url));
-      let result = server::google_oauth_flow(callback).await;
-      let err_text = result.as_ref().err().map(|err| err.to_string());
-      let _ = this.update(cx, |home, cx| {
+    let add_acct_task = self.account_store.update(cx, |store, cx| {
+      store.add_account(cx, AccountProvider::Google)
+    });
+
+    cx.spawn(async move |home, cx| {
+      let result = add_acct_task.await;
+      let _ = home.update(cx, |home, cx| {
         home.signing_in = false;
-        home.error = err_text;
-        cx.notify();
-      });
-
-      if let Err(_) = result {
-        return;
-      }
-
-      let user_profile = get_google_user_profile(&result.unwrap().access_token).await;
-      if let Err(_) = user_profile {
-        return;
-      }
-
-      let account = Account {
-        provider: AccountProvider::Google,
-        name: user_profile.unwrap().emailAddress,
-      };
-
-      let _ = this.update(cx, |home, cx| {
-        home.account_store.update(cx, |store, cx| {
-          store.accounts.push(account);
-          cx.notify();
-        });
+        home.error = result.err().map(|e| e.to_string());
         cx.notify();
       });
     })
