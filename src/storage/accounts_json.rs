@@ -8,17 +8,17 @@ use std::{
 use thiserror::Error;
 
 #[derive(Serialize, Deserialize)]
-struct SavedAccount {
-  account_id: String,
-  provider: AccountProvider,
-  name: String,
-  keychain_url: String,
-  refresh_token_expiration: u64,
+pub struct SavedAccount {
+  pub account_id: String,
+  pub provider: AccountProvider,
+  pub name: String,
+  pub keychain_url: String,
+  pub refresh_token_expiration: u64,
 }
 
 #[derive(Serialize, Deserialize)]
-struct AccountsJSON {
-  accounts: Vec<SavedAccount>,
+pub struct AccountsJSON {
+  pub accounts: Vec<SavedAccount>,
 }
 
 #[derive(Debug, Error)]
@@ -70,7 +70,7 @@ fn create_account_json(path: &PathBuf) -> Result<(), AccountJsonError> {
   return fs::write(path, &to_write).map_err(|_| AccountJsonError::FileWriteError);
 }
 
-fn read_accounts_json() -> Result<AccountsJSON, StoreAccountError> {
+pub fn read_accounts_json() -> Result<AccountsJSON, StoreAccountError> {
   let path = account_json_path()?;
   let file = File::open(&path)?;
   let rdr = BufReader::new(&file);

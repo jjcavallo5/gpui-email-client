@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::{
   auth::{schemas::OAuthError, server},
-  storage::accounts_json::{self, StoreAccountError},
+  storage::accounts_json::{self, read_accounts_json, StoreAccountError},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -58,10 +58,28 @@ pub struct AccountStore {
 
 impl AccountStore {
   pub fn new() -> Self {
+    let accounts = match Self::get_accounts() {
+      Ok(accts) => accts,
+      Err(_) => vec![],
+    };
     return Self {
-      accounts: vec![],
+      accounts,
       token_manager: TokenManager::new(),
     };
+  }
+
+  fn get_accounts() -> Result<Vec<Account>, StoreAccountError> {
+    let res = read_accounts_json()?;
+    let accounts: Vec<Account> = res
+      .accounts
+      .into_iter()
+      .map(|acct| Account {
+        account_id: acct.account_id,
+        provider: acct.provider,
+        name: acct.name,
+      })
+      .collect();
+    Ok(accounts)
   }
 
   pub fn add_account(
