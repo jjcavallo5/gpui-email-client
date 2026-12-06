@@ -1,9 +1,5 @@
-use crate::app::entities::account_store::{Account, AccountProvider, AccountStore};
+use crate::app::entities::account_store::{AccountProvider, AccountStore};
 use crate::app::sidebar;
-use crate::auth::accounts::save_account;
-use crate::auth::api::get_google_user_profile;
-use crate::auth::server;
-use gpui_kit::accesskit::Uuid;
 use gpui_kit::component::{button::Button, label::Label, ActiveTheme};
 use gpui_kit::*;
 
